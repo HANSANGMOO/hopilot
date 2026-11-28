@@ -1,6 +1,8 @@
 import asyncio
 from enum import Enum
 
+from pydantic import BaseModel, Field
+
 from contracts.copilot import CopilotRunStreamDTO
 from core.bus import EventBus
 from core.errors import HopilotError
@@ -39,6 +41,35 @@ _TRANSITIONS: dict[tuple[OracleState, str | None], OracleState] = {
     (OracleState.EXEC, "tool_output"): OracleState.ORAC,
     (OracleState.EXEC, None):          OracleState.ORAC,
 }
+
+
+class Tape(BaseModel):
+    """완성된 HOChunk(Payload)가 1칸에 1개씩 기록되는 순수 1차원 실행 테이프."""
+
+    cells: list[HOChunk] = Field(default_factory=list)
+
+    def __len__(self) -> int:
+        return len(self.cells)
+
+    def read(self, index: int) -> HOChunk | None:
+        """index 위치의 셀을 반환합니다. 범위 밖이면 None(Blank)을 반환합니다."""
+        if 0 <= index < len(self.cells):
+            return self.cells[index]
+        return None
+
+    def write(self, chunk: HOChunk) -> int:
+        """청크 1개를 새 셀에 기록하고 인덱스를 반환합니다."""
+        self.cells.append(chunk.model_copy(deep=True))
+        return len(self.cells) - 1
+
+    def write_many(self, chunks: list[HOChunk]) -> None:
+        """여러 청크를 순서대로 각 셀에 기록합니다."""
+        for chunk in chunks:
+            self.write(chunk)
+
+    def slice(self, start: int, end: int | None = None) -> list[HOChunk]:
+        """[start:end] 구간의 셀 목록을 반환합니다."""
+        return self.cells[start:end]
 
 
 def _decode_symbol(chunks: list[HOChunk]) -> str | None:
@@ -100,8 +131,9 @@ class AgentWorker:
         ai_message: HOMessage | None = react.messages[-1] if react.messages else None
         payload = None
         tool_map = {}
-        tool_calls: list[ToolCallPayload] = []
 
+        tape = Tape()
+        turn_start = 0
         state = OracleState.INIT
         transitions = 0
 
@@ -122,6 +154,8 @@ class AgentWorker:
                         payload.query = react.messages
                         tool_map = {t.name: t for t in (task.tools or [])}
                         ai_message = react.messages[-1]
+                        for msg in react.messages:
+                            tape.write_many(msg.chunks)
                         state = self._next_state(state, None)
 
                     case OracleState.ORAC:
@@ -136,12 +170,9 @@ class AgentWorker:
                                 timestamp=ai_message.timestamp.isoformat(),
                             )
 
-                        tool_calls = [
-                            c.payload
-                            for c in ai_message.chunks
-                            if isinstance(c.payload, ToolCallPayload)
-                        ]
-                        symbol = _decode_symbol(ai_message.chunks)
+                        turn_start = len(tape)
+                        tape.write_many(ai_message.chunks)
+                        symbol = _decode_symbol(tape.slice(turn_start))
                         state = self._next_state(state, symbol)
 
                     case OracleState.EXEC:
@@ -153,6 +184,12 @@ class AgentWorker:
                             state = OracleState.HALT
                             continue
                         assert ai_message is not None
+
+                        tool_calls = [
+                            c.payload
+                            for c in tape.slice(turn_start)
+                            if isinstance(c.payload, ToolCallPayload)
+                        ]
 
                         tool_result_msg = HOMessage(
                             role="user", chunks=[], react_id=react.react_id
@@ -169,14 +206,16 @@ class AgentWorker:
                                 timestamp=tool_result_msg.timestamp.isoformat(),
                             )
 
+                        turn_start = len(tape)
+                        tape.write_many(tool_result_msg.chunks)
+
                         ai_message = HOMessage(
                             role="ai",
                             react_id=react.react_id,
                             model_name=model.display_name if model else None,
                         )
                         react.add_message(ai_message)
-                        tool_calls = []
-                        symbol = _decode_symbol(tool_result_msg.chunks)
+                        symbol = _decode_symbol(tape.slice(turn_start))
                         state = self._next_state(state, symbol)
 
             logger.info(f"[AgentWorker] 스트리밍 완료 - 태스크: {task.task_id}")
