@@ -51,10 +51,8 @@ def format_payload(payload: HopilotPayload, model: str, config: ExaoneConfig) ->
 
 def _format_message(msg: HOMessage) -> List[ExaoneMessage]:
     """단일 HOMessage를 1개 이상의 ExaoneMessage로 변환합니다."""
-    if msg.chunks and all(c.payload.type == "tool_output" for c in msg.chunks):
-        return [_format_tool_output_message(c) for c in msg.chunks]
-
     role: Literal["user", "assistant"] = "assistant" if msg.role == "ai" else "user"
+    tool_messages: List[ExaoneMessage] = []
     text_parts: List[str] = []
     tool_calls: List[ExaoneToolCall] = []
 
@@ -64,7 +62,7 @@ def _format_message(msg: HOMessage) -> List[ExaoneMessage]:
         if p.type == "tool_call":
             tool_calls.append(_format_tool_call(p))
         elif p.type == "tool_output":
-            continue
+            tool_messages.append(_format_tool_output_message(chunk))
         elif p.type == "thought":
             continue
         elif p.type == "text":
@@ -80,20 +78,17 @@ def _format_message(msg: HOMessage) -> List[ExaoneMessage]:
             logger.warning("EXAONE k-exaone_v2.5 is text-only and does not support image inputs.")
             continue
 
-    if not text_parts and not tool_calls:
-        return []
+    results: List[ExaoneMessage] = list(tool_messages)
 
-    message: ExaoneMessage = {"role": role}
+    if text_parts or tool_calls:
+        message: ExaoneMessage = {"role": role}
+        if text_parts:
+            message["content"] = "".join(text_parts)
+        if tool_calls:
+            message["tool_calls"] = tool_calls
+        results.append(message)
 
-    if text_parts:
-        message["content"] = "".join(text_parts)
-    elif not tool_calls:
-        message["content"] = ""
-
-    if tool_calls:
-        message["tool_calls"] = tool_calls
-
-    return [message]
+    return results
 
 
 def _format_tool_call(payload) -> ExaoneToolCall:

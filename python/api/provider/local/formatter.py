@@ -42,14 +42,11 @@ def format_payload(payload: HopilotPayload, model: str, config: LocalConfig) -> 
 def _format_message(msg: HOMessage) -> List[LocalMessage]:
     """단일 HOMessage를 1개 이상의 LocalMessage로 변환합니다.
 
-    tool_output 청크로만 구성된 메시지(agent_worker의 HOMessage(role="user", chunks=[...ToolOutputPayload]))는
-    role="tool" 독립 메시지로 분리합니다. 로컬 게이트웨이는 tool 결과를 content 블록이 아닌
-    별도의 {"role": "tool", "tool_call_id": ..., "content": ...} 메시지로 요구합니다.
+    tool_output 청크는 로컬 게이트웨이 규격에 맞춰 role="tool" 독립 메시지로 먼저 배출하고,
+    같은 메시지에 text/미디어/tool_call 청크가 함께 있으면 후속 메시지로 이어 붙입니다.
     """
-    if msg.chunks and all(c.payload.type == "tool_output" for c in msg.chunks):
-        return [_format_tool_output_message(c) for c in msg.chunks]
-
     role: Literal["user", "assistant"] = "assistant" if msg.role == "ai" else "user"
+    tool_messages: List[LocalMessage] = []
     text_parts: List[str] = []
     other_parts: List[Dict[str, Any]] = []
     tool_calls: List[LocalToolCall] = []
@@ -60,8 +57,7 @@ def _format_message(msg: HOMessage) -> List[LocalMessage]:
         if p.type == "tool_call":
             tool_calls.append(_format_tool_call(p))
         elif p.type == "tool_output":
-            # 혼합 메시지 방어: tool_output은 위에서 단독 메시지로만 처리
-            continue
+            tool_messages.append(_format_tool_output_message(chunk))
         elif p.type == "thought":
             # 로컬 게이트웨이는 reasoning 재입력을 지원하지 않음 → 제외
             continue
@@ -72,23 +68,23 @@ def _format_message(msg: HOMessage) -> List[LocalMessage]:
             if part:
                 other_parts.append(part)
 
-    if not text_parts and not other_parts and not tool_calls:
-        return []
+    results: List[LocalMessage] = list(tool_messages)
 
-    message: LocalMessage = {"role": role}
+    if text_parts or other_parts or tool_calls:
+        message: LocalMessage = {"role": role}
 
-    if other_parts:
-        content_list = [{"type": "text", "text": t} for t in text_parts if t] + other_parts
-        message["content"] = content_list  # type: ignore[typeddict-item]
-    elif text_parts:
-        message["content"] = "".join(text_parts)
-    elif not tool_calls:
-        message["content"] = ""
+        if other_parts:
+            content_list = [{"type": "text", "text": t} for t in text_parts if t] + other_parts
+            message["content"] = content_list  # type: ignore[typeddict-item]
+        elif text_parts:
+            message["content"] = "".join(text_parts)
 
-    if tool_calls:
-        message["tool_calls"] = tool_calls
+        if tool_calls:
+            message["tool_calls"] = tool_calls
 
-    return [message]
+        results.append(message)
+
+    return results
 
 
 def _format_tool_call(payload) -> LocalToolCall:
