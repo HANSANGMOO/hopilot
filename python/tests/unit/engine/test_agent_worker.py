@@ -21,7 +21,7 @@ from core.models import (
     ToolOutputPayload,
     ToolSchema,
 )
-from engine.agent_worker import (
+from engine.logos import (
     AgentWorker,
     ChunkDelta,
     MessageEnd,

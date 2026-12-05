@@ -15,7 +15,7 @@ from core.models import (
     StreamPayload,
     TextPayload,
 )
-from engine.agent_worker import (
+from engine.logos import (
     AgentWorker,
     ChunkDelta,
     MessageEnd,

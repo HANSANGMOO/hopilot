@@ -31,7 +31,7 @@ from controller.handlers.session_handler import SessionHandler
 from controller.handlers.tool_handler import ToolHandler
 from core.bus import EventBus, SignalBus
 from core.di import ToolDependency
-from engine.agent_worker import AgentWorker
+from engine.logos import AgentWorker
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from io_.knowledge_graph_manager import KnowledgeGraphManager

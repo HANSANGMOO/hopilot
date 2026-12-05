@@ -1,6 +1,5 @@
 import asyncio
-from dataclasses import dataclass
-from typing import AsyncGenerator, Literal, TypeAlias
+from typing import AsyncGenerator
 
 from core.bus import EventBus
 from core.errors import HopilotError
@@ -13,57 +12,20 @@ from core.models import (
 )
 from utils import get_logger
 
+from .events import (
+    ChunkDelta,
+    LogosEvent,
+    MessageEnd,
+    MessageRole,
+    MessageStart,
+    ReactEnd,
+    ReactError,
+    ReactStart,
+)
+
 logger = get_logger("AgentWorker")
 
 _MAX_TURNS = 100
-
-MessageRole: TypeAlias = Literal["ai", "tool"]
-
-
-# ==========================================
-# Logos Execution Events (AgentWorker 출력 계약)
-# ==========================================
-@dataclass(frozen=True)
-class ReactStart:
-    """ReAct 실행 사이클 시작."""
-
-
-@dataclass(frozen=True)
-class MessageStart:
-    """단일 메시지 시작 ('ai' 또는 'tool')."""
-
-    role: MessageRole
-
-
-@dataclass(frozen=True)
-class ChunkDelta:
-    """LLM 또는 도구 실행에서 발생한 순수 데이터 청크."""
-
-    chunk: HOChunk
-
-
-@dataclass(frozen=True)
-class MessageEnd:
-    """단일 메시지 종료 ('ai' 또는 'tool')."""
-
-    role: MessageRole
-
-
-@dataclass(frozen=True)
-class ReactError:
-    """실행 중 발생한 복구 불가 오류."""
-
-    message: str
-
-
-@dataclass(frozen=True)
-class ReactEnd:
-    """ReAct 실행 사이클 종료."""
-
-
-LogosEvent: TypeAlias = (
-    ReactStart | MessageStart | ChunkDelta | MessageEnd | ReactError | ReactEnd
-)
 
 
 async def _stream_chunks(

@@ -28,7 +28,7 @@ from core.models import (
     ToolOutputPayload,
     ToolSchema,
 )
-from engine.agent_worker import AgentWorker
+from engine.logos import AgentWorker
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from services.copilot_service import CopilotService

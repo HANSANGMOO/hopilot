@@ -24,7 +24,7 @@ from core.models import (
     ToolParameters,
     ToolSchema,
 )
-from engine.agent_worker import AgentWorker, ChunkDelta, MessageStart
+from engine.logos import AgentWorker, ChunkDelta, MessageStart
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from engine.tools.call_agent_tool import CallAgentTool

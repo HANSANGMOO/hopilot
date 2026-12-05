@@ -16,7 +16,7 @@ from core.models import (
     ToolParameters,
     ToolSchema,
 )
-from engine.agent_worker import (
+from engine.logos import (
     AgentWorker,
     ChunkDelta,
     MessageStart,

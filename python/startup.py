@@ -10,7 +10,7 @@ from core.bus import EventBus, SignalBus
 from core.models import ContextPaths
 from io_.db_manager import DBManager
 from io_.knowledge_graph_manager import KnowledgeGraphManager
-from engine.agent_worker import AgentWorker
+from engine.logos import AgentWorker
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from server.fastapi_server import FastAPIServer
