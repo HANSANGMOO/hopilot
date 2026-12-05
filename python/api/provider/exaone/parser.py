@@ -12,8 +12,6 @@ from core.models import (
 )
 from utils import get_logger
 
-from .types import EXAONE_TOOL_ID
-
 logger = get_logger("ExaoneParser")
 
 
@@ -146,13 +144,13 @@ class ExaoneParser:
                 args = json.loads(buf["arguments"]) if buf["arguments"] else {}
             except json.JSONDecodeError:
                 args = {}
-            extra = {EXAONE_TOOL_ID: buf["id"]} if buf["id"] else {}
+            call_id_kw = {"call_id": buf["id"]} if buf["id"] else {}
             chunks.append(
                 HOChunk(
                     payload=ToolCallPayload(
                         tool_name=buf["name"],
                         tool_args=args,
-                        **extra,
+                        **call_id_kw,
                     )
                 )
             )

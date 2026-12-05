@@ -2,7 +2,6 @@ from typing import Any, Dict, List, Optional, Union
 from typing_extensions import Literal, TypedDict
 
 OPENAI_REASONING_SIGNATURE = "reasoning_id"
-OPENAI_CALL_ID             = "call_id"
 OPENAI_RESPONSE_ID         = "response_id"
 
 

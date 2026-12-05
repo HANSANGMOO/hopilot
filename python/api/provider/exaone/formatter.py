@@ -5,7 +5,6 @@ from core.models import HOChunk, HOMessage, HopilotPayload
 from utils import get_logger
 
 from .types import (
-    EXAONE_TOOL_ID,
     ExaoneConfig,
     ExaoneFunctionCall,
     ExaoneMessage,
@@ -92,23 +91,21 @@ def _format_message(msg: HOMessage) -> List[ExaoneMessage]:
 
 
 def _format_tool_call(payload) -> ExaoneToolCall:
-    call_id = payload.model_extra.get(EXAONE_TOOL_ID) if payload.model_extra else None
     function: ExaoneFunctionCall = {
         "name": payload.tool_name,
         "arguments": json.dumps(payload.tool_args, ensure_ascii=False),
     }
-    return {"id": call_id or "", "type": "function", "function": function}
+    return {"id": payload.call_id, "type": "function", "function": function}
 
 
 def _format_tool_output_message(chunk: HOChunk) -> ExaoneMessage:
     p = chunk.payload
-    call_id = p.model_extra.get(EXAONE_TOOL_ID) if p.model_extra else None
     output = p.output
     if p.truncated:
         output += (
             "\n[결과가 너무 길어 잘렸습니다. 더 좁은 범위로 재시도하거나 다른 방법을 사용하세요.]"
         )
-    return {"role": "tool", "tool_call_id": call_id or "", "content": output}
+    return {"role": "tool", "tool_call_id": p.call_id, "content": output}
 
 
 def _format_tool_declarations(tools) -> List[ExaoneToolDeclaration]:

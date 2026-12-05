@@ -37,9 +37,9 @@ function payloadToBlock(payload: any): ContentBlock | null {
     case 'thought':
       return payload.thought ? { type: 'thought', thought: payload.thought } : null
     case 'tool_call':
-      return { type: 'tool', tool: { name: payload.tool_name, args: payload.tool_args, raw_id: payload.id ?? undefined } }
+      return { type: 'tool', tool: { name: payload.tool_name, args: payload.tool_args, raw_id: payload.call_id ?? undefined } }
     case 'tool_output':
-      return { type: 'tool', tool: { name: payload.tool_name, output: payload.output, raw_id: payload.id ?? undefined } }
+      return { type: 'tool', tool: { name: payload.tool_name, output: payload.output, raw_id: payload.call_id ?? undefined } }
     case 'image':
       return payload.ref ? { type: 'image', ref: payload.ref } : null
     case 'document':
@@ -83,13 +83,26 @@ function upsertBlock(blocks: ContentBlock[], newBlock: ContentBlock): ContentBlo
   return [...blocks, newBlock]
 }
 
-function upsertMessage(prev: Message[], msgId: string, role: string, block: ContentBlock, timestamp?: string, model?: string): Message[] {
-  const exists = prev.find(m => m.id === msgId)
+function upsertMessage(
+  prev: Message[],
+  msgId: string,
+  role: string,
+  block: ContentBlock,
+  timestamp?: string,
+  model?: string,
+  refId?: string | null,
+): Message[] {
+  const targetId = refId ?? msgId
+  const exists = prev.find(m => m.id === targetId)
   if (!exists) {
+    if (refId) {
+      console.error('[useMessage] ref_id와 매칭되는 메시지가 없음:', msgId, refId)
+      return prev
+    }
     return [...prev, { id: msgId, role: role as Message['role'], blocks: [block], timestamp, model }]
   }
   return prev.map(m =>
-    m.id === msgId ? { ...m, blocks: upsertBlock(m.blocks, block) } : m
+    m.id === targetId ? { ...m, blocks: upsertBlock(m.blocks, block) } : m
   )
 }
 
@@ -133,6 +146,7 @@ export function useMessage() {
           const role    = chunkDTO?.role
           const timestamp = chunkDTO?.timestamp
           const msgId   = chunkDTO?.msg_id
+          const refId   = chunkDTO?.ref_id ?? null
           if (!chunkSessionId || !payload || !role || !msgId) return
 
           const block = payloadToBlock(payload)
@@ -143,7 +157,7 @@ export function useMessage() {
           startTransition(() => {
             setMessages(prev => {
               const sessionMsgs = prev.get(chunkSessionId) ?? []
-              return new Map(prev).set(chunkSessionId, upsertMessage(sessionMsgs, msgId, role, block, timestamp, model))
+              return new Map(prev).set(chunkSessionId, upsertMessage(sessionMsgs, msgId, role, block, timestamp, model, refId))
             })
           })
         },

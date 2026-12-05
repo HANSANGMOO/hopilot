@@ -1,7 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional, TypedDict
 
-EXAONE_TOOL_ID = "id"
-
 
 class ExaoneFunctionDef(TypedDict, total=False):
     name: str

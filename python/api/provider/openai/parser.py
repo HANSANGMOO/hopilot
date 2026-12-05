@@ -12,7 +12,7 @@ from core.models import (
 )
 from utils import get_logger
 
-from .types import OPENAI_CALL_ID, OPENAI_REASONING_SIGNATURE, OPENAI_RESPONSE_ID
+from .types import OPENAI_REASONING_SIGNATURE, OPENAI_RESPONSE_ID
 
 logger = get_logger("OpenAIParser")
 
@@ -166,8 +166,7 @@ class OpenAIParser:
             case "function_call":
                 self._items[item_id] = {
                     "type": "function_call",
-                    "id": item_id,                       # fc_...  → 프론트엔드 raw_id 매칭용
-                    "call_id": item.get("call_id", ""),  # call_... → formatter call_id 매칭용
+                    "call_id": item.get("call_id", ""),
                     "name": item.get("name", ""),
                     "arguments": "",
                 }
@@ -194,12 +193,11 @@ class OpenAIParser:
                     args = json.loads(buf["arguments"]) if buf["arguments"] else {}
                 except json.JSONDecodeError:
                     args = {}
-                extra = {OPENAI_CALL_ID: buf["call_id"]} if buf["call_id"] else {}
+                call_id_kw = {"call_id": buf["call_id"]} if buf["call_id"] else {}
                 return [HOChunk(payload=ToolCallPayload(
                     tool_name=buf["name"],
                     tool_args=args,
-                    id=buf["id"],   # model_extra["id"] → 프론트엔드 payload.id (raw_id 매칭)
-                    **extra,        # model_extra["call_id"] → formatter
+                    **call_id_kw,
                 ))]
             case _:
                 return []

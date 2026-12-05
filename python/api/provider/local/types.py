@@ -1,7 +1,5 @@
 from typing import Any, Dict, List, Literal, Optional, TypedDict, Union
 
-LOCAL_TOOL_ID = "id"
-
 
 class LocalFunctionDef(TypedDict, total=False):
     name: str

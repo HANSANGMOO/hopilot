@@ -4,7 +4,6 @@ from core.models import HOChunk, HopilotPayload, ToolOutputPayload
 
 from .types import (
     CLAUDE_SIGNATURE,
-    CLAUDE_TOOL_ID,
     ClaudeConfig,
     ClaudeContentBlock,
     ClaudeMessage,
@@ -147,17 +146,14 @@ def _format_chunk(chunk: HOChunk) -> ClaudeContentBlock:
             block["signature"] = sig
 
     elif payload.type == "tool_call":
-        call_id = payload.model_extra.get(CLAUDE_TOOL_ID) if payload.model_extra else None
         block["type"] = "tool_use"
-        block["id"] = call_id or ""
+        block["id"] = payload.call_id
         block["name"] = payload.tool_name
         block["input"] = payload.tool_args
 
     elif payload.type == "tool_output":
-        output_id = payload.model_extra.get(CLAUDE_TOOL_ID) if payload.model_extra else None
         block["type"] = "tool_result"
-        if output_id:
-            block["tool_use_id"] = output_id
+        block["tool_use_id"] = payload.call_id
         block["content"] = _format_tool_output_content(payload)
 
     elif payload.type == "image":

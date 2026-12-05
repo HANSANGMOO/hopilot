@@ -11,7 +11,7 @@ from core.models import (
     UsagePayload,
 )
 from utils import get_logger
-from .types import CLAUDE_SIGNATURE, CLAUDE_TOOL_ID
+from .types import CLAUDE_SIGNATURE
 
 logger = get_logger("ClaudeParser")
 
@@ -129,7 +129,7 @@ class ClaudeParser:
         elif btype == "tool_use":
             self._blocks[index] = {
                 "type": "tool_use",
-                CLAUDE_TOOL_ID: block.get(CLAUDE_TOOL_ID, ""),
+                "id": block.get("id", ""),
                 "name": block.get("name", ""),
                 "json": "",
             }
@@ -183,9 +183,9 @@ class ClaudeParser:
             except json.JSONDecodeError:
                 args = {}
             logger.debug(f"[ClaudeParser] tool_use parsed args ({block['name']}): {args!r}")
-            extra = {CLAUDE_TOOL_ID: block[CLAUDE_TOOL_ID]} if block[CLAUDE_TOOL_ID] else {}
+            call_id_kw = {"call_id": block["id"]} if block["id"] else {}
             return [HOChunk(payload=ToolCallPayload(
-                tool_name=block["name"], tool_args=args, **extra
+                tool_name=block["name"], tool_args=args, **call_id_kw
             ))]
 
         return []

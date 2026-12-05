@@ -1,5 +1,4 @@
 import json
-import uuid
 from typing import Any, Dict, List
 
 from core.models import (
@@ -13,7 +12,7 @@ from core.models import (
 )
 from utils import get_logger
 
-from .types import GEMINI_THOUGHT_SIGNATURE, GEMINI_TOOL_ID
+from .types import GEMINI_THOUGHT_SIGNATURE
 
 logger = get_logger("GeminiParser")
 
@@ -67,10 +66,11 @@ def _parse_chunk(data: Dict[str, Any]) -> List[HOChunk]:
                     payload = TextPayload(text=part["text"], **extra)
             elif "functionCall" in part:
                 call = part["functionCall"]
-                extra[GEMINI_TOOL_ID] = call.get(GEMINI_TOOL_ID) or f"call_{uuid.uuid4().hex[:8]}"
+                call_id_kw = {"call_id": call["id"]} if call.get("id") else {}
                 payload = ToolCallPayload(
                     tool_name=call.get("name", ""),
                     tool_args=call.get("args", {}),
+                    **call_id_kw,
                     **extra,
                 )
 

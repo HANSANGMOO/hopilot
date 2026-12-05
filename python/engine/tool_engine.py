@@ -18,6 +18,7 @@ class ToolEngine:
         if tool is None:
             logger.warning(f"Tool '{call.tool_name}' not found.")
             return HOChunk(payload=ToolOutputPayload(
+                call_id=call.call_id,
                 tool_name=call.tool_name,
                 output=f"Error: tool '{call.tool_name}' is not available.",
                 **(call.model_extra or {}),
@@ -47,6 +48,7 @@ class ToolEngine:
                 output_text = str(result)
 
             return HOChunk(payload=ToolOutputPayload(
+                call_id=call.call_id,
                 tool_name=call.tool_name,
                 output=output_text,
                 media=media_items,
@@ -55,6 +57,7 @@ class ToolEngine:
         except Exception as e:
             logger.error(f"[ToolEngine] '{call.tool_name}' raised an error: {e}", exc_info=True)
             return HOChunk(payload=ToolOutputPayload(
+                call_id=call.call_id,
                 tool_name=call.tool_name,
                 output=f"Error: {e}",
                 **(call.model_extra or {}),

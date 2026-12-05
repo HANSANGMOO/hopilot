@@ -25,10 +25,23 @@ export interface CopilotRunParams {
  * 스트리밍 청크로 수신되는 Copilot 응답 데이터
  * Python: CopilotRunStreamDTO
  */
-export interface CopilotRunStreamDTO {
+interface CopilotRunStreamBaseDTO {
   chunk: any
   msg_id: string
   session_id: string
-  role: string
   timestamp: string // ISO 8601
 }
+
+export interface CopilotMessageStreamDTO extends CopilotRunStreamBaseDTO {
+  role: 'user' | 'ai' | 'system'
+  ref_id?: null
+}
+
+export interface CopilotToolStreamDTO extends CopilotRunStreamBaseDTO {
+  role: 'tool'
+  ref_id: string
+}
+
+export type CopilotRunStreamDTO =
+  | CopilotMessageStreamDTO
+  | CopilotToolStreamDTO

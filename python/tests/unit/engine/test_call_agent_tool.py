@@ -13,11 +13,10 @@ from core.models import (
     AgentCallbacks,
     BaseTool,
     ContextDTO,
-    CopilotTask,
     HOChunk,
     HOMessage,
-    HOreAct,
     HopilotPayload,
+    LogosDTO,
     ModelInfo,
     TextPayload,
     ToolCallPayload,
@@ -25,7 +24,7 @@ from core.models import (
     ToolParameters,
     ToolSchema,
 )
-from engine.agent_worker import AgentWorker
+from engine.agent_worker import AgentWorker, ChunkDelta, MessageStart
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from engine.tools.call_agent_tool import CallAgentTool
@@ -108,7 +107,6 @@ class DescribeCallAgentTool:
         result = await call_agent.execute(
             goal="Analyze echo output",
             background="Check hello",
-            session_id="sess_1",
             model=_make_model(),
             context=_make_context(),
             tools=[call_agent, echo_tool, other_tool],
@@ -143,7 +141,6 @@ class DescribeCallAgentTool:
         await call_agent.execute(
             goal="Use only tool_a",
             allowed_tools=["tool_a", "call_agent"],
-            session_id="sess_1",
             model=_make_model(),
             context=_make_context(),
             tools=[call_agent, tool_a, tool_b],
@@ -169,7 +166,6 @@ class DescribeCallAgentTool:
         result = await call_agent.execute(
             goal="Summarize concept",
             allowed_tools=[],
-            session_id="sess_1",
             model=_make_model(),
             context=_make_context(),
             tools=[call_agent, tool_a],
@@ -229,29 +225,18 @@ class DescribeCallAgentTool:
         model = _make_model()
         context = _make_context()
 
-        parent_react = HOreAct()
-        parent_react.add_message(
-            HOMessage(
-                role="user",
-                chunks=[HOChunk(payload=TextPayload(text="Parent task"))],
-                react_id=parent_react.react_id,
-            )
+        parent_user_msg = HOMessage(
+            role="user",
+            chunks=[HOChunk(payload=TextPayload(text="Parent task"))],
         )
-        parent_react.add_message(
-            HOMessage(role="ai", react_id=parent_react.react_id, model_name=model.display_name)
-        )
-
-        parent_task = CopilotTask(
-            session_id="sess_parent",
+        parent_dto = LogosDTO(
             memory=[HOMessage(role="user", chunks=[HOChunk(payload=TextPayload(text="Old chat"))])],
-            model=model,
+            query=[parent_user_msg],
             tools=[call_agent, echo_tool],
-            react=parent_react,
             context=context,
         )
         parent_params = ToolParameters(
             kg_jsonl_path=context.dynamic,
-            session_id="sess_parent",
             model=model,
             context=context,
         )
@@ -261,14 +246,14 @@ class DescribeCallAgentTool:
             tool_executor=lambda calls, tmap: tool_engine.execute_tools(calls, tmap, parent_params),
         )
 
-        async for _ in worker.run(task=parent_task, callbacks=callbacks):
-            pass
+        turn_texts: list[str] = []
+        async for event in worker.run(dto=parent_dto, callbacks=callbacks):
+            if isinstance(event, MessageStart) and event.role == "ai":
+                turn_texts.clear()
+            elif isinstance(event, ChunkDelta) and isinstance(event.chunk.payload, TextPayload):
+                turn_texts.append(event.chunk.payload.text)
 
-        final_ai = parent_react.messages[-1]
-        final_text = "".join(
-            c.payload.text for c in final_ai.chunks if isinstance(c.payload, TextPayload)
-        )
-        assert final_text == "Merged: Result A, Result B"
+        assert "".join(turn_texts) == "Merged: Result A, Result B"
 
     @pytest.mark.anyio(backend="asyncio")
     async def it_returns_error_message_when_sub_agent_fails_or_model_missing(self):

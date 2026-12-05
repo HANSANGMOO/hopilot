@@ -85,23 +85,23 @@ class SessionHandler:
 
     def _to_detail_dto(self, session: HOSession) -> SessionDetailDTO:
         message_dtos: list[MessageDTO] = []
+        tool_blocks: dict[tuple[str, str], ToolBlockDTO] = {}
+
         for msg in session.messages:
-            # ToolOutputPayload만 가진 user 메시지는 직전 AI 메시지의 tool 블록에 output 병합
-            is_tool_result_msg = (
-                msg.role == "user"
-                and msg.chunks
-                and all(isinstance(c.payload, ToolOutputPayload) for c in msg.chunks)
-            )
-            if is_tool_result_msg and message_dtos and message_dtos[-1].role == "ai":
+            if msg.ref_id is not None:
                 for chunk in msg.chunks:
                     payload = chunk.payload
                     if isinstance(payload, ToolOutputPayload):
-                        for block in reversed(message_dtos[-1].blocks):
-                            if block.type == "tool" and block.tool and block.tool.name == payload.tool_name and block.tool.output is None:
-                                block.tool.output = payload.output
-                                break
-            else:
-                message_dtos.append(self._to_message_dto(msg))
+                        matched = tool_blocks.get((msg.ref_id, payload.call_id))
+                        if matched is not None:
+                            matched.output = payload.output
+                        else:
+                            logger.warning(
+                                f"매칭되는 tool_call 없음: ref_id={msg.ref_id}, call_id={payload.call_id}"
+                            )
+                continue
+
+            message_dtos.append(self._to_message_dto(msg, tool_blocks))
 
         return SessionDetailDTO(
             id=session.session_id,
@@ -110,12 +110,20 @@ class SessionHandler:
             messages=message_dtos,
         )
 
-    def _to_message_dto(self, message: HOMessage) -> MessageDTO:
-        blocks = [
-            self._to_block_dto(chunk)
-            for chunk in message.chunks
-            if chunk.payload.type in _UI_PAYLOAD_TYPES
-        ]
+    def _to_message_dto(
+        self,
+        message: HOMessage,
+        tool_blocks: dict[tuple[str, str], ToolBlockDTO],
+    ) -> MessageDTO:
+        blocks: list[BlockDTO] = []
+        for chunk in message.chunks:
+            if chunk.payload.type not in _UI_PAYLOAD_TYPES:
+                continue
+            block_dto = self._to_block_dto(chunk)
+            blocks.append(block_dto)
+            if isinstance(chunk.payload, ToolCallPayload) and block_dto.tool is not None:
+                tool_blocks[(message.message_id, chunk.payload.call_id)] = block_dto.tool
+
         return MessageDTO(
             id=message.message_id,
             role=message.role,

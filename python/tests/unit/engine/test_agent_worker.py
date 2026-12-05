@@ -1,60 +1,37 @@
-"""
-Unit tests for AgentWorker.run() — ReAct loop message sequencing.
+"""Unit tests for AgentWorker.run() — LogosDTO + LogosEvent ReAct loop."""
 
-Test scenario: 3-turn ReAct loop
-  Turn 1: AI responds with ToolCall-1  → tool executes → ToolOutput-1
-  Turn 2: AI responds with ToolCall-2  → tool executes → ToolOutput-2
-  Turn 3: AI responds with ToolCall-3  → tool executes → ToolOutput-3
-  (loop continues until a plain-text AI response with no tool calls)
-
-Expected react.messages after the loop:
-  [0] user          — initial query
-  [1] ai            — ToolCall-1
-  [2] user          — ToolOutput-1
-  [3] ai            — ToolCall-2
-  [4] user          — ToolOutput-2
-  [5] ai            — ToolCall-3
-  [6] user          — ToolOutput-3
-"""
-import pytest
-import anyio
-from unittest.mock import AsyncMock, MagicMock
+import asyncio
 from typing import AsyncGenerator
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+from pydantic import BaseModel
+
+from core.bus import EventBus
+from core.errors import LlmServerError
 from core.models import (
     AgentCallbacks,
     BaseTool,
-    CopilotTask,
     HOChunk,
     HOMessage,
-    HOreAct,
     HopilotPayload,
+    LogosDTO,
     TextPayload,
     ToolCallPayload,
-    ToolInfo,
     ToolOutputPayload,
     ToolSchema,
 )
-from core.bus import EventBus
-from engine.agent_worker import AgentWorker
-from pydantic import BaseModel
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _tool_call_chunk(tool_name: str) -> HOChunk:
-    return HOChunk(payload=ToolCallPayload(tool_name=tool_name, tool_args={"x": 1}))
-
-
-def _text_chunk(text: str = "done") -> HOChunk:
-    return HOChunk(payload=TextPayload(text=text))
-
-
-async def _chunks_gen(*chunks: HOChunk) -> AsyncGenerator[HOChunk, None]:
-    for c in chunks:
-        yield c
+from engine.agent_worker import (
+    AgentWorker,
+    ChunkDelta,
+    MessageEnd,
+    MessageStart,
+    ReactEnd,
+    ReactError,
+    ReactStart,
+)
+from engine.payload_engine import PayloadEngine
+from engine.tool_engine import ToolEngine
 
 
 class _FakeArgsSchema(BaseModel):
@@ -62,6 +39,7 @@ class _FakeArgsSchema(BaseModel):
 
 
 class _FakeTool(BaseTool):
+    id = "fake_tool"
     name = "fake_tool"
     description = "fake"
     input_schema = _FakeArgsSchema
@@ -73,97 +51,142 @@ class _FakeTool(BaseTool):
             parameters=self.input_schema.model_json_schema(),
         )
 
-    async def execute(self, **kwargs) -> str:
-        return "tool_result"
+    async def execute(self, x: int) -> str:
+        return f"val={x}"
 
 
-def _make_task(tool: BaseTool) -> CopilotTask:
-    react = HOreAct()
-    user_msg = HOMessage(role="user", chunks=[_text_chunk("hello")], react_id=react.react_id)
-    ai_placeholder = HOMessage(role="ai", react_id=react.react_id)
-    react.add_message(user_msg)
-    react.add_message(ai_placeholder)
-
-    return CopilotTask(
-        session_id="sess_test",
+def _make_dto(tool: BaseTool | None = None) -> LogosDTO:
+    user_msg = HOMessage(
+        role="user",
+        chunks=[HOChunk(payload=TextPayload(text="hello"))],
+    )
+    return LogosDTO(
         memory=[],
-        tools=[tool],
-        react=react,
+        query=[user_msg],
+        tools=[tool] if tool else [],
     )
 
-
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
 
 @pytest.mark.anyio(backend="asyncio")
-async def test_react_loop_three_turns_message_sequence():
-    # --- Arrange ---
+async def test_react_loop_three_turns_event_sequence_and_immutable_snapshots():
     tool = _FakeTool()
-    task = _make_task(tool)
-    react = task.react
-
-    # stream_opener yields tool call chunks for turns 1-3, then plain text on turn 4
-    call_count = 0
-
-    async def fake_stream_opener(payload) -> AsyncGenerator[HOChunk, None]:
-        nonlocal call_count
-        call_count += 1
-        if call_count <= 3:
-            async for c in _chunks_gen(_tool_call_chunk("fake_tool")):
-                yield c
-        else:
-            async for c in _chunks_gen(_text_chunk("final answer")):
-                yield c
-
-    fake_payload = HopilotPayload(
-        system_instructions="test",
-        memory=[],
-        query=react.messages,
-    )
-    callbacks = AgentCallbacks(
-        payload_builder=AsyncMock(return_value=fake_payload),
-        stream_opener=fake_stream_opener,
-    )
-
+    dto = _make_dto(tool)
+    initial_query_len = len(dto.query)
+    payload_engine = PayloadEngine()
+    tool_engine = ToolEngine()
     worker = AgentWorker(event_bus=MagicMock(spec=EventBus))
 
-    # --- Act ---
-    async for _ in worker.run(task=task, callbacks=callbacks):
-        pass
+    observed_payloads: list[HopilotPayload] = []
 
-    # --- Assert ---
-    msgs = react.messages
-    assert len(msgs) == 8, f"Expected 8 messages, got {len(msgs)}: {[m.role for m in msgs]}"
+    async def fake_stream_opener(payload: HopilotPayload) -> AsyncGenerator[HOChunk, None]:
+        observed_payloads.append(payload)
+        turn = len(observed_payloads)
+        if turn <= 3:
+            yield HOChunk(
+                payload=ToolCallPayload(
+                    call_id=f"call_{turn}",
+                    tool_name="fake_tool",
+                    tool_args={"x": turn},
+                )
+            )
+        else:
+            yield HOChunk(payload=TextPayload(text="final answer"))
 
-    # [0] user query
-    assert msgs[0].role == "user"
+    callbacks = AgentCallbacks(
+        payload_builder=payload_engine.build_payload,
+        stream_opener=fake_stream_opener,
+        tool_executor=tool_engine.execute_tools,
+    )
 
-    # [1] ai with ToolCall-1
-    assert msgs[1].role == "ai"
-    assert any(isinstance(c.payload, ToolCallPayload) for c in msgs[1].chunks)
+    events = [e async for e in worker.run(dto=dto, callbacks=callbacks)]
 
-    # [2] user with ToolOutput-1
-    assert msgs[2].role == "user"
-    assert any(isinstance(c.payload, ToolOutputPayload) for c in msgs[2].chunks)
+    # dto.query는 외부 부수효과 없이 보존됨
+    assert len(dto.query) == initial_query_len
 
-    # [3] ai with ToolCall-2
-    assert msgs[3].role == "ai"
-    assert any(isinstance(c.payload, ToolCallPayload) for c in msgs[3].chunks)
+    # 4턴 스냅샷이 서로 덮어써지지 않고 누적 길이를 유지함
+    assert [len(p.query) for p in observed_payloads] == [1, 3, 5, 7]
 
-    # [4] user with ToolOutput-2
-    assert msgs[4].role == "user"
-    assert any(isinstance(c.payload, ToolOutputPayload) for c in msgs[4].chunks)
+    # 마지막 턴 payload.query의 role 시퀀스와 tool.ref_id 검증
+    last_query = observed_payloads[-1].query
+    assert [m.role for m in last_query] == ["user", "ai", "tool", "ai", "tool", "ai", "tool"]
+    assert last_query[2].ref_id == last_query[1].message_id
+    assert last_query[4].ref_id == last_query[3].message_id
+    assert last_query[6].ref_id == last_query[5].message_id
 
-    # [5] ai with ToolCall-3
-    assert msgs[5].role == "ai"
-    assert any(isinstance(c.payload, ToolCallPayload) for c in msgs[5].chunks)
+    # LogosEvent 프레임 검증
+    assert isinstance(events[0], ReactStart)
+    assert isinstance(events[-1], ReactEnd)
 
-    # [6] user with ToolOutput-3
-    assert msgs[6].role == "user"
-    assert any(isinstance(c.payload, ToolOutputPayload) for c in msgs[6].chunks)
+    msg_starts = [e.role for e in events if isinstance(e, MessageStart)]
+    msg_ends = [e.role for e in events if isinstance(e, MessageEnd)]
+    assert msg_starts == ["ai", "tool", "ai", "tool", "ai", "tool", "ai"]
+    assert msg_ends == ["ai", "tool", "ai", "tool", "ai", "tool", "ai"]
 
-    # [7] final ai — plain text, no tool calls
-    assert msgs[7].role == "ai"
-    assert not any(isinstance(c.payload, ToolCallPayload) for c in msgs[7].chunks)
-    assert any(isinstance(c.payload, TextPayload) for c in msgs[7].chunks)
+    tool_outputs = [
+        e.chunk.payload
+        for e in events
+        if isinstance(e, ChunkDelta) and isinstance(e.chunk.payload, ToolOutputPayload)
+    ]
+    assert [(o.call_id, o.output) for o in tool_outputs] == [
+        ("call_1", "val=1"),
+        ("call_2", "val=2"),
+        ("call_3", "val=3"),
+    ]
+
+
+@pytest.mark.anyio(backend="asyncio")
+async def test_stops_without_tool_execution_when_tool_executor_is_none():
+    dto = _make_dto()
+    worker = AgentWorker(event_bus=MagicMock(spec=EventBus))
+
+    async def fake_stream_opener(_payload: HopilotPayload) -> AsyncGenerator[HOChunk, None]:
+        yield HOChunk(payload=ToolCallPayload(call_id="c1", tool_name="fake_tool", tool_args={"x": 1}))
+
+    callbacks = AgentCallbacks(
+        payload_builder=AsyncMock(return_value=HopilotPayload(query=list(dto.query))),
+        stream_opener=fake_stream_opener,
+        tool_executor=None,
+    )
+
+    events = [e async for e in worker.run(dto=dto, callbacks=callbacks)]
+    assert [e.role for e in events if isinstance(e, MessageStart)] == ["ai"]
+    assert isinstance(events[-1], ReactEnd)
+
+
+@pytest.mark.anyio(backend="asyncio")
+async def test_emits_react_error_and_react_end_on_hopilot_error():
+    dto = _make_dto()
+    worker = AgentWorker(event_bus=MagicMock(spec=EventBus))
+
+    async def failing_stream(_payload: HopilotPayload) -> AsyncGenerator[HOChunk, None]:
+        raise LlmServerError("upstream failed", status_code=500)
+        yield  # pragma: no cover
+
+    callbacks = AgentCallbacks(
+        payload_builder=AsyncMock(return_value=HopilotPayload(query=list(dto.query))),
+        stream_opener=failing_stream,
+    )
+
+    events = [e async for e in worker.run(dto=dto, callbacks=callbacks)]
+    assert isinstance(events[0], ReactStart)
+    assert events[-2] == ReactError(message="upstream failed")
+    assert isinstance(events[-1], ReactEnd)
+
+
+@pytest.mark.anyio(backend="asyncio")
+async def test_propagates_cancelled_error():
+    dto = _make_dto()
+    worker = AgentWorker(event_bus=MagicMock(spec=EventBus))
+
+    async def cancelled_stream(_payload: HopilotPayload) -> AsyncGenerator[HOChunk, None]:
+        raise asyncio.CancelledError()
+        yield  # pragma: no cover
+
+    callbacks = AgentCallbacks(
+        payload_builder=AsyncMock(return_value=HopilotPayload(query=list(dto.query))),
+        stream_opener=cancelled_stream,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        async for _ in worker.run(dto=dto, callbacks=callbacks):
+            pass

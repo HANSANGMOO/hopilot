@@ -12,8 +12,6 @@ from core.models import (
 )
 from utils import get_logger
 
-from .types import LOCAL_TOOL_ID
-
 logger = get_logger("LocalParser")
 
 
@@ -109,9 +107,9 @@ class LocalParser:
                 args = json.loads(buf["arguments"]) if buf["arguments"] else {}
             except json.JSONDecodeError:
                 args = {}
-            extra = {LOCAL_TOOL_ID: buf["id"]} if buf["id"] else {}
+            call_id_kw = {"call_id": buf["id"]} if buf["id"] else {}
             chunks.append(HOChunk(payload=ToolCallPayload(
-                tool_name=buf["name"], tool_args=args, **extra
+                tool_name=buf["name"], tool_args=args, **call_id_kw
             )))
         self._tool_calls.clear()
         return chunks

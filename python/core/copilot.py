@@ -21,7 +21,7 @@ from typing import (
     Union,
 )
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import TypedDict
 
 from core.attachment import Attachment
@@ -102,6 +102,11 @@ class ThoughtPayload(PayloadBase):
 
 class ToolCallPayload(PayloadBase):
     type: Literal["tool_call"] = "tool_call"
+    call_id: str = Field(
+        default_factory=generate_id("call"),
+        min_length=1,
+        validation_alias=AliasChoices("call_id", "id"),
+    )
     tool_name: str
     tool_args: dict
 
@@ -119,6 +124,11 @@ _TOOL_OUTPUT_MAX_LEN = 20000
 
 class ToolOutputPayload(PayloadBase):
     type: Literal["tool_output"] = "tool_output"
+    call_id: str = Field(
+        ...,
+        min_length=1,
+        validation_alias=AliasChoices("call_id", "id"),
+    )
     tool_name: str
     output: str = ""
     media: List[ToolMediaItem] = Field(default_factory=list)
@@ -190,14 +200,25 @@ class HOMessage(BaseModel):
     react_id: Optional[str] = Field(
         default=None, description="Trace ID for the ReAct cycle this message belongs to"
     )
-    role: str = Field(..., description="'user', 'ai', or 'system'")
+    ref_id: Optional[str] = Field(
+        default=None,
+        description="Target message ID to merge into (required when role is 'tool')",
+    )
+    role: Literal["user", "ai", "tool", "system"] = Field(..., description="'user', 'ai', 'tool', or 'system'")
     chunks: List[HOChunk] = Field(
         default_factory=list, description="Ordered list of chunks comprising this message"
     )
     timestamp: datetime = Field(default_factory=lambda: datetime.now(KST))
     model_name: Optional[str] = Field(
-        default=None, description="AI 응답 생성에 사용된 모델의 display_name (ai 메시지에만 설정)"
+        default=None,
+        description="Display name of the model that generated the AI response (set only for 'ai' messages)",
     )
+
+    @model_validator(mode="after")
+    def _validate_tool_ref(self) -> "HOMessage":
+        if self.role == "tool" and not self.ref_id:
+            raise ValueError("role='tool' 메시지는 반드시 ref_id를 가져야 합니다.")
+        return self
 
     def append_chunk(self, chunk: HOChunk) -> None:
         """청크를 추가하되, 연속된 text/thought는 마지막 청크에 병합합니다.
@@ -498,27 +519,25 @@ class ToolParameters(BaseModel):
 # ==========================================
 # Copilot DTOs
 # ==========================================
-class CopilotInput(BaseModel):
+class CopilotDTO(BaseModel):
     """Handler 계층에서 Service 계층으로 데이터를 넘길 때 사용하는 순수 데이터 전송 객체입니다."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
     session: HOSession
-    ask: str
+    prompt: str
     model: Optional[ModelInfo] = None
     tool_set: Optional[ToolDTO] = None
     context: Optional[ContextDTO] = None
     attachments: Optional[List[Attachment]] = None
 
 
-class CopilotTask(BaseModel):
+class LogosDTO(BaseModel):
+    """AgentWorker 실행을 위한 순수 입력 계약 모델."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
     task_id: str = Field(default_factory=generate_id("task"))
-    session_id: str
-    memory: List[HOMessage] = Field(default_factory=list)
-    model: Optional[ModelInfo] = None
-    tools: Optional[List[BaseTool]] = None
-    react: HOreAct
-    attachments: Optional[List[Attachment]] = None
     context: Optional[ContextDTO] = None
+    memory: List[HOMessage] = Field(default_factory=list)
+    query: List[HOMessage] = Field(default_factory=list)
+    tools: List[BaseTool] = Field(default_factory=list)
 
 
 class HopilotPayload(BaseModel):
@@ -535,6 +554,6 @@ class HopilotPayload(BaseModel):
 @dataclass
 class AgentCallbacks:
     """AgentWorker에 주입되는 전략 번들 DTO. 각 필드는 교체 가능한 함수 포인터입니다."""
-    payload_builder: Callable[[CopilotTask], Awaitable[HopilotPayload]]
+    payload_builder: Callable[[LogosDTO], Awaitable[HopilotPayload]]
     stream_opener: Callable[[HopilotPayload], AsyncGenerator[HOChunk, None]]
     tool_executor: Optional[Callable[[List[ToolCallPayload], Dict[str, BaseTool]], AsyncGenerator[HOChunk, None]]] = None

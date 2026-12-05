@@ -2,7 +2,6 @@ from typing import Any, Dict, List, Literal, TypedDict
 
 ANTHROPIC_VERSION = "2023-06-01"
 CLAUDE_SIGNATURE  = "signature"
-CLAUDE_TOOL_ID    = "id"
 
 ThinkingMode    = Literal["adaptive", "extended"]
 EffortLevel     = Literal["low", "medium", "high", "xhigh", "max"]

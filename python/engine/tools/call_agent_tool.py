@@ -8,18 +8,20 @@ from core.models import (
     AgentCallbacks,
     BaseTool,
     ContextDTO,
-    CopilotTask,
-    EType,
     HOChunk,
     HOMessage,
-    HOreAct,
+    LogosDTO,
     ModelInfo,
-    StreamPayload,
     TextPayload,
     ToolParameters,
     ToolSchema,
 )
-from engine.agent_worker import AgentWorker
+from engine.agent_worker import (
+    AgentWorker,
+    ChunkDelta,
+    MessageStart,
+    ReactError,
+)
 from engine.payload_engine import PayloadEngine
 from engine.tool_engine import ToolEngine
 from utils import get_logger
@@ -60,7 +62,7 @@ class CallAgentTool(BaseTool):
     )
     input_schema = CallAgentArgs
     dependencies = [AgentWorker, PayloadEngine, ApiManager, ToolEngine]
-    required_kwargs = ["session_id", "model", "context", "tools"]
+    required_kwargs = ["model", "context", "tools"]
 
     def __init__(
         self,
@@ -87,7 +89,6 @@ class CallAgentTool(BaseTool):
         background: Optional[str] = None,
         allowed_tools: Optional[List[str]] = None,
         *,
-        session_id: str = "",
         model: Optional[ModelInfo] = None,
         context: Optional[ContextDTO] = None,
         tools: Optional[List[BaseTool]] = None,
@@ -105,31 +106,17 @@ class CallAgentTool(BaseTool):
             ]
 
         prompt = f"{goal}\n\n[Background]\n{background}" if background else goal
-
-        child_react = HOreAct()
-        child_react.add_message(
-            HOMessage(
-                role="user",
-                chunks=[HOChunk(payload=TextPayload(text=prompt))],
-                react_id=child_react.react_id,
-            )
-        )
-        child_react.add_message(
-            HOMessage(
-                role="ai",
-                react_id=child_react.react_id,
-                model_name=model.display_name,
-            )
+        user_msg = HOMessage(
+            role="user",
+            chunks=[HOChunk(payload=TextPayload(text=prompt))],
         )
 
         child_params = ToolParameters(kg_jsonl_path=context.dynamic if context else None)
-        child_task = CopilotTask(
-            session_id=session_id,
-            memory=[],
-            model=model,
-            tools=child_tools,
-            react=child_react,
+        child_dto = LogosDTO(
             context=context,
+            memory=[],
+            query=[user_msg],
+            tools=child_tools,
         )
         callbacks = AgentCallbacks(
             payload_builder=self._payload_engine.build_payload,
@@ -142,28 +129,28 @@ class CallAgentTool(BaseTool):
         )
 
         logger.info(
-            f"[CallAgentTool] Starting sub-agent (task={child_task.task_id}, "
+            f"[CallAgentTool] Starting sub-agent (task={child_dto.task_id}, "
             f"tools={[t.name for t in child_tools]})"
         )
 
+        turn_texts: List[str] = []
         last_error: Optional[str] = None
-        async for dto in self._worker.run(task=child_task, callbacks=callbacks):
-            payload = dto.chunk.payload
-            if isinstance(payload, StreamPayload) and payload.event == EType.ERROR:
-                last_error = payload.error_message
+
+        async for event in self._worker.run(dto=child_dto, callbacks=callbacks):
+            match event:
+                case MessageStart(role="ai"):
+                    turn_texts.clear()
+                case ChunkDelta(chunk=HOChunk(payload=TextPayload(text=text))):
+                    turn_texts.append(text)
+                case ReactError(message=message):
+                    last_error = message
 
         if last_error:
             logger.warning(
-                f"[CallAgentTool] Sub-agent failed (task={child_task.task_id}): {last_error}"
+                f"[CallAgentTool] Sub-agent failed (task={child_dto.task_id}): {last_error}"
             )
             return f"Sub-agent failed: {last_error}"
 
-        final_ai = next((m for m in reversed(child_react.messages) if m.role == "ai"), None)
-        texts = [
-            c.payload.text
-            for c in (final_ai.chunks if final_ai else [])
-            if isinstance(c.payload, TextPayload)
-        ]
-        result = "\n".join(texts).strip()
-        logger.info(f"[CallAgentTool] Sub-agent completed (task={child_task.task_id})")
+        result = "".join(turn_texts).strip()
+        logger.info(f"[CallAgentTool] Sub-agent completed (task={child_dto.task_id})")
         return result or "(Sub-agent completed without a text response.)"

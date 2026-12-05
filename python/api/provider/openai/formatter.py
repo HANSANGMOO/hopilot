@@ -5,7 +5,6 @@ from core.models import EType, HOChunk, HOMessage, HopilotPayload
 from utils import get_logger
 
 from .types import (
-    OPENAI_CALL_ID,
     OPENAI_RESPONSE_ID,
     OpenAIConfiguration,
     OpenAIFunctionCallItem,
@@ -185,22 +184,20 @@ def _format_chunk(chunk: HOChunk, role: Literal["user", "assistant"]) -> Optiona
             return {"type": "input_text", "text": p.data}
 
         case "tool_call":
-            call_id = p.model_extra.get(OPENAI_CALL_ID) if p.model_extra else None
             return OpenAIFunctionCallItem(
                 type="function_call",
-                call_id=call_id or "",
+                call_id=p.call_id,
                 name=p.tool_name,
                 arguments=json.dumps(p.tool_args, ensure_ascii=False),
             )
 
         case "tool_output":
-            output_id = p.model_extra.get(OPENAI_CALL_ID) if p.model_extra else None
             output = p.output
             if p.truncated:
                 output += "\n[결과가 너무 길어 잘렸습니다. 더 좁은 범위로 재시도하거나 다른 방법을 사용하세요.]"
             return OpenAIFunctionOutputItem(
                 type="function_call_output",
-                call_id=output_id or "",
+                call_id=p.call_id,
                 output=output,
             )
 

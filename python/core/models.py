@@ -44,8 +44,8 @@ from core.copilot import (
     ContextPaths,
     ContextDTO,
     ContextSchema,
-    CopilotInput,
-    CopilotTask,
+    CopilotDTO,
+    LogosDTO,
     HopilotPayload,
     AgentCallbacks,
 )
@@ -94,8 +94,8 @@ __all__ = [
     "ContextPaths",
     "ContextDTO",
     "ContextSchema",
-    "CopilotInput",
-    "CopilotTask",
+    "CopilotDTO",
+    "LogosDTO",
     "HopilotPayload",
     "AgentCallbacks",
 ]

@@ -2,7 +2,8 @@ from api.api_manager import ApiManager
 from api.provider.exaone import ExaoneProvider
 from api.provider.exaone.formatter import format_payload
 from api.provider.exaone.parser import ExaoneParser
-from api.provider.exaone.types import EXAONE_TOOL_ID, ExaoneConfig
+from api.provider.exaone.types import ExaoneConfig
+from api.provider.local.formatter import format_payload as format_local_payload
 from core.models import (
     ContextSchema,
     DocumentPayload,
@@ -154,9 +155,9 @@ def test_format_payload_tools_and_options():
             chunks=[
                 HOChunk(
                     payload=ToolCallPayload(
+                        call_id="call_1",
                         tool_name="execute_python",
                         tool_args={"code": "print(1+1)"},
-                        **{EXAONE_TOOL_ID: "call_1"},
                     )
                 )
             ],
@@ -166,9 +167,9 @@ def test_format_payload_tools_and_options():
             chunks=[
                 HOChunk(
                     payload=ToolOutputPayload(
+                        call_id="call_1",
                         tool_name="execute_python",
                         output="x" * 20005,
-                        **{EXAONE_TOOL_ID: "call_1"},
                     )
                 )
             ],
@@ -297,10 +298,12 @@ def test_parser_chunked_multi_tool_calls():
     assert len(tool_calls) == 2
     assert tool_calls[0].tool_name == "alpha"
     assert tool_calls[0].tool_args == {"x": 1}
-    assert tool_calls[0].model_extra == {EXAONE_TOOL_ID: "call_a"}
+    assert tool_calls[0].call_id == "call_a"
+    assert tool_calls[0].model_extra == {}
     assert tool_calls[1].tool_name == "beta"
     assert tool_calls[1].tool_args == {"y": 2}
-    assert tool_calls[1].model_extra == {EXAONE_TOOL_ID: "call_b"}
+    assert tool_calls[1].call_id == "call_b"
+    assert tool_calls[1].model_extra == {}
     assert len(ends) == 1
     assert ends[0].finish_reason == "tool_calls"
 
@@ -337,3 +340,42 @@ def test_parser_error_and_malformed_lines():
     assert parser.parse_sse_event(": keepalive") == []
     assert parser.parse_sse_event("data: ") == []
     assert parser.parse_sse_event("data: {not-json") == []
+
+
+def test_preserves_mixed_tool_output_and_text_in_exaone_and_local_formatters():
+    mixed = [
+        HOMessage(role="user", chunks=[HOChunk(payload=TextPayload(text="start"))]),
+        HOMessage(
+            role="ai",
+            chunks=[
+                HOChunk(
+                    payload=ToolCallPayload(
+                        call_id="c1",
+                        tool_name="dummy",
+                        tool_args={"x": 7},
+                    )
+                )
+            ],
+        ),
+        HOMessage(
+            role="user",
+            chunks=[
+                HOChunk(
+                    payload=ToolOutputPayload(
+                        call_id="c1",
+                        tool_name="dummy",
+                        output="val=7",
+                    )
+                ),
+                HOChunk(payload=TextPayload(text="extra note")),
+            ],
+        ),
+    ]
+
+    for fmt in (format_payload, format_local_payload):
+        req = fmt(HopilotPayload(query=mixed), model="test-model", config={})
+        msgs_out = req["messages"]
+        assert [m["role"] for m in msgs_out] == ["user", "assistant", "tool", "user"]
+        assert msgs_out[2]["tool_call_id"] == "c1"
+        assert msgs_out[2]["content"] == "val=7"
+        assert msgs_out[3]["content"] == "extra note"

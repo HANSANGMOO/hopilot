@@ -1,7 +1,6 @@
 from typing import Any, Dict, List, Literal, TypedDict
 
 GEMINI_THOUGHT_SIGNATURE = "thoughtSignature"
-GEMINI_TOOL_ID = "id"
 
 
 class GeminiFunctionCall(TypedDict, total=False):
