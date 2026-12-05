@@ -4,7 +4,15 @@ import pytest
 from pathlib import Path
 from pydantic import BaseModel
 
-from core.models import BaseTool, HOChunk, ToolCallPayload, ToolOutputPayload, ToolParameters, ToolSchema
+from core.models import (
+    BaseTool,
+    ContextDTO,
+    ModelInfo,
+    ToolCallPayload,
+    ToolOutputPayload,
+    ToolParameters,
+    ToolSchema,
+)
 from engine.tool_engine import ToolEngine
 
 
@@ -78,6 +86,50 @@ class DescribeToolEngine:
 
             assert len(chunks) == 1
             assert tool.received_kwargs["kg_jsonl_path"] == Path("/some/path.jsonl")
+
+        @pytest.mark.anyio(backend="asyncio")
+        async def it_preserves_pydantic_objects_and_injects_tools_in_required_kwargs(self, engine):
+            class _RichKwargsTool(BaseTool):
+                id = "rich_tool"
+                name = "rich_tool"
+                description = "rich"
+                input_schema = _ArgsSchema
+                required_kwargs = ["session_id", "model", "context", "tools"]
+
+                def __init__(self):
+                    self.received_kwargs = {}
+
+                def get_tool_schema(self) -> ToolSchema:
+                    return ToolSchema(
+                        name=self.name,
+                        description=self.description,
+                        parameters=self.input_schema.model_json_schema(),
+                    )
+
+                async def execute(self, **kwargs) -> str:
+                    self.received_kwargs = kwargs
+                    return "ok"
+
+            tool = _RichKwargsTool()
+            other = _FakeTool()
+            model = ModelInfo(id="m1", provider="gemini", display_name="M1")
+            context = ContextDTO(static="sys", dynamic=Path("/tmp/d.jsonl"))
+            params = ToolParameters(session_id="sess_1", model=model, context=context)
+            call = ToolCallPayload(tool_name="rich_tool", tool_args={"x": 42})
+
+            chunks = [
+                c
+                async for c in engine.execute_tools(
+                    [call], {tool.name: tool, other.name: other}, params
+                )
+            ]
+
+            assert len(chunks) == 1
+            assert tool.received_kwargs["x"] == 42
+            assert tool.received_kwargs["session_id"] == "sess_1"
+            assert isinstance(tool.received_kwargs["model"], ModelInfo)
+            assert isinstance(tool.received_kwargs["context"], ContextDTO)
+            assert tool.received_kwargs["tools"] == [tool, other]
 
         @pytest.mark.anyio(backend="asyncio")
         async def it_executes_multiple_tool_calls(self, engine):

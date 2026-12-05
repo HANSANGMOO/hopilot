@@ -6,6 +6,7 @@ from core.di import ToolDependency
 from core.models import BaseTool, ToolDTO, ToolGroup, ToolParameters
 from engine.tool_engine import ToolEngine
 from engine.tools.ask_user_tool import AskUserTool
+from engine.tools.call_agent_tool import CallAgentTool
 from engine.tools.context_tool import (
     AddObservationsTool,
     CreateEntitiesTool,
@@ -71,6 +72,7 @@ class ToolService:
                 self._instantiate(PythonExecutionTool),
                 self._instantiate(AskUserTool),
                 self._instantiate(TextVMTool),
+                self._instantiate(CallAgentTool),
             ],
         )
         self._groups[_BUILTIN_CONTEXT] = ToolGroup(

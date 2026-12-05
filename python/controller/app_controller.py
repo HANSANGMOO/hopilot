@@ -1,3 +1,4 @@
+from api.api_manager import ApiManager
 from contracts.attachment import (
     AttachmentDeleteSignal,
     AttachmentGetSignal,
@@ -30,6 +31,9 @@ from controller.handlers.session_handler import SessionHandler
 from controller.handlers.tool_handler import ToolHandler
 from core.bus import EventBus, SignalBus
 from core.di import ToolDependency
+from engine.agent_worker import AgentWorker
+from engine.payload_engine import PayloadEngine
+from engine.tool_engine import ToolEngine
 from io_.knowledge_graph_manager import KnowledgeGraphManager
 from services.attachment_service import AttachmentService
 from services.context_service import ContextService
@@ -85,9 +89,14 @@ class AppController:
 
     async def initialize(self) -> None:
         """서비스 계층 비동기 초기화. lifespan에서 인프라 초기화 후 호출됩니다."""
+        cs = self.copilot_handler.copilot_service
         deps = ToolDependency()
         deps.register(SignalBus, self.signal_bus)
         deps.register(KnowledgeGraphManager, self.kg_manager)
+        deps.register(AgentWorker, cs.agent_worker)
+        deps.register(PayloadEngine, cs.payload_engine)
+        deps.register(ApiManager, cs.api_manager)
+        deps.register(ToolEngine, self.tool_service.tool_engine)
         await self.tool_handler.initialize(deps=deps)
 
     async def shutdown(self) -> None:

@@ -24,10 +24,16 @@ class ToolEngine:
             ))
         try:
             logger.debug(f"[ToolEngine] Executing '{call.tool_name}' args={call.tool_args}")
-            runtime_kwargs = params.model_dump(exclude_none=True) if params else {}
             required_kwargs = getattr(tool, "required_kwargs", [])
-            filtered_kwargs = {k: v for k, v in runtime_kwargs.items() if k in required_kwargs}
-            result = await tool.execute(**call.tool_args, **filtered_kwargs)
+            filtered_kwargs = {}
+            if params:
+                for k in required_kwargs:
+                    val = getattr(params, k, None)
+                    if val is not None:
+                        filtered_kwargs[k] = val
+            if "tools" in required_kwargs:
+                filtered_kwargs["tools"] = list(tool_map.values())
+            result = await tool.execute(**{**call.tool_args, **filtered_kwargs})
             logger.debug(f"[ToolEngine] '{call.tool_name}' completed.")
 
             output_text = ""

@@ -45,7 +45,12 @@ class CopilotHandler:
         model_info  = self.llm_model_service.resolve(model_id)
         attachments = await self.attachment_service.resolve(attachment_ids)
         context     = self.context_service.resolve(project_id)
-        tool_params = ToolParameters(kg_jsonl_path=context.dynamic)
+        tool_params = ToolParameters(
+            kg_jsonl_path=context.dynamic,
+            session_id=session.session_id,
+            model=model_info,
+            context=context,
+        )
         tool_set    = self.tool_service.resolve(tool_ids, params=tool_params)
 
         input_dto = CopilotInput(

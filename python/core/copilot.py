@@ -372,11 +372,6 @@ class ToolGroup(BaseModel):
     error: Optional[str] = None
 
 
-class ToolParameters(BaseModel):
-    """Request-scoped values injected into tool.execute() at call time."""
-    kg_jsonl_path: Optional[Path] = None
-
-
 class ToolDTO(BaseModel):
     """ToolService → AgentWorker로 전달되는 tool 실행 번들."""
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -489,6 +484,15 @@ class ContextDTO(BaseModel):
 class ContextSchema(BaseModel):
     """ContextDTO → PayloadEngine 변환 결과. HopilotPayload에 포함되어 Provider로 전달됩니다."""
     system_instructions: str = ""
+
+
+class ToolParameters(BaseModel):
+    """Request-scoped values injected into tool.execute() at call time."""
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    kg_jsonl_path: Optional[Path] = None
+    session_id: Optional[str] = None
+    model: Optional[ModelInfo] = None
+    context: Optional[ContextDTO] = None
 
 
 # ==========================================
