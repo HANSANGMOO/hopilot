@@ -30,7 +30,15 @@ class KernelService:
         return KernelDTO(
             execute=partial(self.execute, key, cwd=cwd),
             reset=partial(self.reset, key),
+            close=partial(self.close, key),
+            spawn=partial(self.spawn, key, cwd=cwd),
         )
+
+    def spawn(
+        self, parent_key: str, child_key: str, *, cwd: Path | None = None
+    ) -> KernelDTO:
+        """parent_key 하위에 격리된 자식 커널 실행기(KernelDTO)를 생성해 반환합니다."""
+        return self.resolve(f"{parent_key}:{child_key}", cwd=cwd)
 
     async def get_or_create(
         self, key: str, *, cwd: Path | None = None
@@ -75,12 +83,20 @@ class KernelService:
             logger.info(f"Kernel reset for key='{key}'.")
 
     async def close(self, key: str, *, force: bool = False) -> None:
-        """key의 커널을 종료하고 풀에서 제거합니다."""
+        """key와 하위 자식 커널들을 모두 종료하고 풀에서 제거합니다."""
+        prefix = f"{key}:"
         async with self._pool_lock:
-            kernel = self._kernels.pop(key, None)
-        if kernel is not None:
-            await kernel.close(force=force)
-            logger.info(f"Kernel closed for key='{key}'.")
+            targets = [k for k in self._kernels if k == key or k.startswith(prefix)]
+            kernels = [self._kernels.pop(k) for k in targets]
+
+        if len(kernels) == 1:
+            await kernels[0].close(force=force)
+        elif kernels:
+            await asyncio.gather(
+                *(k.close(force=force) for k in kernels), return_exceptions=True
+            )
+        if kernels:
+            logger.info(f"Kernel closed for key='{key}' ({len(kernels)} kernel(s)).")
 
     async def shutdown(self) -> None:
         """풀의 모든 커널을 병렬로 종료합니다 (앱 종료 훅)."""

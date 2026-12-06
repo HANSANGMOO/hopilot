@@ -387,6 +387,8 @@ class KernelDTO(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     execute: Callable
     reset: Callable
+    close: Callable
+    spawn: Callable
 
 
 # ==========================================

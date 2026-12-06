@@ -10,6 +10,7 @@ from core.models import (
     ContextDTO,
     HOChunk,
     HOMessage,
+    KernelDTO,
     LogosDTO,
     ModelInfo,
     TextPayload,
@@ -62,7 +63,7 @@ class CallAgentTool(BaseTool):
     )
     input_schema = CallAgentArgs
     dependencies = [AgentWorker, PayloadEngine, ApiManager, ToolEngine]
-    required_kwargs = ["model", "context", "tools"]
+    required_kwargs = ["model", "context", "tools", "kernel"]
 
     def __init__(
         self,
@@ -92,6 +93,7 @@ class CallAgentTool(BaseTool):
         model: Optional[ModelInfo] = None,
         context: Optional[ContextDTO] = None,
         tools: Optional[List[BaseTool]] = None,
+        kernel: Optional[KernelDTO] = None,
     ) -> str:
         if model is None:
             return "Error: model is not configured."
@@ -111,12 +113,16 @@ class CallAgentTool(BaseTool):
             chunks=[HOChunk(payload=TextPayload(text=prompt))],
         )
 
-        child_params = ToolParameters(kg_jsonl_path=context.dynamic if context else None)
         child_dto = LogosDTO(
             context=context,
             memory=[],
             query=[user_msg],
             tools=child_tools,
+        )
+        child_kernel = kernel.spawn(child_dto.task_id) if kernel is not None else None
+        child_params = ToolParameters(
+            kg_jsonl_path=context.dynamic if context else None,
+            kernel=child_kernel,
         )
         callbacks = AgentCallbacks(
             payload_builder=self._payload_engine.build_payload,
@@ -136,14 +142,18 @@ class CallAgentTool(BaseTool):
         turn_texts: List[str] = []
         last_error: Optional[str] = None
 
-        async for event in self._worker.run(dto=child_dto, callbacks=callbacks):
-            match event:
-                case MessageStart(role="ai"):
-                    turn_texts.clear()
-                case ChunkDelta(chunk=HOChunk(payload=TextPayload(text=text))):
-                    turn_texts.append(text)
-                case ReactError(message=message):
-                    last_error = message
+        try:
+            async for event in self._worker.run(dto=child_dto, callbacks=callbacks):
+                match event:
+                    case MessageStart(role="ai"):
+                        turn_texts.clear()
+                    case ChunkDelta(chunk=HOChunk(payload=TextPayload(text=text))):
+                        turn_texts.append(text)
+                    case ReactError(message=message):
+                        last_error = message
+        finally:
+            if child_kernel is not None:
+                await child_kernel.close()
 
         if last_error:
             logger.warning(
