@@ -38,6 +38,7 @@ from io_.knowledge_graph_manager import KnowledgeGraphManager
 from services.attachment_service import AttachmentService
 from services.context_service import ContextService
 from services.copilot_service import CopilotService
+from services.kernel_service import KernelService
 from services.llm_model_service import LlmModelService
 from services.mcp_service import McpService
 from services.project_service import ProjectService
@@ -65,6 +66,7 @@ class AppController:
         tool_service: ToolService,
         mcp_service: McpService,
         kg_manager: KnowledgeGraphManager,
+        kernel_service: KernelService,
     ):
         self.event_bus = event_bus
         self.signal_bus = signal_bus
@@ -72,6 +74,7 @@ class AppController:
         self.tool_service = tool_service
         self.llm_model_service = llm_model_service
         self.context_service = context_service
+        self.kernel_service = kernel_service
         self.copilot_handler = CopilotHandler(
             copilot_service=copilot_service,
             session_service=session_service,
@@ -79,6 +82,7 @@ class AppController:
             attachment_service=attachment_service,
             context_service=context_service,
             tool_service=tool_service,
+            kernel_service=kernel_service,
         )
         self.session_handler = SessionHandler(session_service=session_service)
         self.project_handler = ProjectHandler(project_service=project_service, session_service=session_service, context_service=context_service)
@@ -102,6 +106,7 @@ class AppController:
     async def shutdown(self) -> None:
         """서비스 계층 종료. lifespan에서 인프라 종료 전 호출됩니다."""
         await self.tool_handler.shutdown()
+        await self.kernel_service.shutdown()
 
     def connect_signals(self):
         """SignalBus를 통해 들어오는 외부 시그널을 각 핸들러의 슬롯에 연결합니다."""

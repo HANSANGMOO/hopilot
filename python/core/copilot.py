@@ -22,28 +22,10 @@ from typing import (
 )
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
-from typing_extensions import TypedDict
 
 from core.attachment import Attachment
 
 SCHEMA_VERSION = 2
-
-
-class Tape(TypedDict):
-    """객체 참조를 보관하는 세 공간. 런타임에는 일반 dict로 사용합니다."""
-
-    history_space: dict[str, object]
-    code_space: dict[str, object]
-    io_space: dict[str, object]
-
-
-def create_tape() -> Tape:
-    """호출마다 독립적인 Tape와 공간을 생성합니다."""
-    return {
-        "history_space": {},
-        "code_space": {},
-        "io_space": {},
-    }
 
 
 class EType(str, Enum):
@@ -400,6 +382,13 @@ class ToolDTO(BaseModel):
     execute_tools: Callable
 
 
+class KernelDTO(BaseModel):
+    """KernelService → Tool/Engine으로 전달되는 바인딩된 커널 실행기 번들."""
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    execute: Callable
+    reset: Callable
+
+
 # ==========================================
 # Model
 # ==========================================
@@ -514,6 +503,7 @@ class ToolParameters(BaseModel):
     session_id: Optional[str] = None
     model: Optional[ModelInfo] = None
     context: Optional[ContextDTO] = None
+    kernel: Optional[KernelDTO] = None
 
 
 # ==========================================

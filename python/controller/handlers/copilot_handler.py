@@ -5,6 +5,7 @@ from core.models import CopilotDTO, ToolParameters
 from services.attachment_service import AttachmentService
 from services.context_service import ContextService
 from services.copilot_service import CopilotService
+from services.kernel_service import KernelService
 from services.llm_model_service import LlmModelService
 from services.session_service import SessionService
 from services.tool_service import ToolService
@@ -22,6 +23,7 @@ class CopilotHandler:
         attachment_service: AttachmentService,
         context_service: ContextService,
         tool_service: ToolService,
+        kernel_service: KernelService,
     ):
         self.copilot_service = copilot_service
         self.session_service = session_service
@@ -29,6 +31,7 @@ class CopilotHandler:
         self.attachment_service = attachment_service
         self.context_service = context_service
         self.tool_service = tool_service
+        self.kernel_service = kernel_service
 
     async def handle_user_request(self, signal: CopilotRunStreamSignal) -> AsyncGenerator[CopilotRunStreamDTO, None]:
         params         = signal.params or {}
@@ -45,11 +48,13 @@ class CopilotHandler:
         model_info  = self.llm_model_service.resolve(model_id)
         attachments = await self.attachment_service.resolve(attachment_ids)
         context     = self.context_service.resolve(project_id)
+        kernel      = self.kernel_service.resolve(session.session_id)
         tool_params = ToolParameters(
             kg_jsonl_path=context.dynamic,
             session_id=session.session_id,
             model=model_info,
             context=context,
+            kernel=kernel,
         )
         tool_set    = self.tool_service.resolve(tool_ids, params=tool_params)
 

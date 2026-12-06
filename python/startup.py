@@ -17,6 +17,7 @@ from server.fastapi_server import FastAPIServer
 from services.attachment_service import AttachmentService
 from services.context_service import ContextService
 from services.copilot_service import CopilotService
+from services.kernel_service import KernelService
 from services.llm_model_service import LlmModelService
 from services.mcp_service import McpService
 from services.project_service import ProjectService
@@ -56,6 +57,7 @@ def startup() -> FastAPI:
     context_service: ContextService = ContextService(default=default_context)
     mcp_service: McpService = McpService(config_path=MCP_CONFIG_FILE_PATH, template_vars=MCP_TEMPLATE_VARS)
     tool_service: ToolService = ToolService(tool_engine=tool_engine)
+    kernel_service: KernelService = KernelService()
 
     app_controller = AppController(
         event_bus=event_bus,
@@ -69,6 +71,7 @@ def startup() -> FastAPI:
         tool_service=tool_service,
         mcp_service=mcp_service,
         kg_manager=kg_manager,
+        kernel_service=kernel_service,
     )
 
     @asynccontextmanager
