@@ -7,9 +7,10 @@ interface CopyBlockProps {
   label?: string
   getText: () => string
   children: ReactNode
+  compact?: boolean
 }
 
-export default function CopyBlock({ label, getText, children }: CopyBlockProps) {
+export default function CopyBlock({ label, getText, children, compact = false }: CopyBlockProps) {
   const [copied, setCopied] = useState(false)
 
   const handleCopy = () => {
@@ -18,16 +19,19 @@ export default function CopyBlock({ label, getText, children }: CopyBlockProps) 
     setTimeout(() => setCopied(false), 2000)
   }
 
+  const iconSize = compact ? 12 : 14
+
   return (
-    <Block variant="default" className="my-4 shadow-sm">
+    <Block variant="default" className={compact ? 'my-0 shadow-sm' : 'my-4 shadow-sm'}>
       <Header
+        size={compact ? 'sm' : 'md'}
         label={<span className="text-text-tertiary">{label}</span>}
         right={
           <button onClick={handleCopy} className="flex items-center gap-1 text-text-tertiary hover:text-text-primary transition-colors">
-            {copied ? <Check size={14} className="text-green-400" /> : <Copy size={14} />}
+            {copied ? <Check size={iconSize} className="text-green-400" /> : <Copy size={iconSize} />}
           </button>
         }
-        className="bg-elevated py-1.5"
+        className="bg-elevated"
       />
       <div>
         {children}

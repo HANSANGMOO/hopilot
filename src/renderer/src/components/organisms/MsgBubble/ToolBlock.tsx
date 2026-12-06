@@ -5,7 +5,7 @@ import Spinner from '../../atoms/Spinner'
 import CodeToolContent from '../../molecules/CodeToolContent'
 import Container from '../../atoms/Container'
 
-const CODE_TOOLS = new Set(['python_execution'])
+const CODE_TOOLS = new Set(['python_execution', 'execute_python'])
 
 function DefaultToolContent({ args, output }: { args?: object; output: string }) {
   const entries = args ? Object.entries(args) : []
@@ -41,7 +41,7 @@ export default function ToolBlock({ block }: { block: ContentBlock }) {
   if (!tool?.name) return null
 
   const isRunning = tool.output === undefined
-  const isError   = !isRunning && tool.output?.trimStart().startsWith('Error:')
+  const isError   = !isRunning && Boolean(tool.output?.trimStart().startsWith('Error:') || tool.output?.includes('--- Error ---'))
 
   const icon = isRunning
     ? <Spinner size="sm" />
